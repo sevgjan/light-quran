@@ -16,6 +16,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewModelScope
+import com.thelightphone.sdk.textentry.LightTextEditResult
 import com.thelightphone.sdk.InitialScreen
 import com.thelightphone.sdk.LightScreen
 import com.thelightphone.sdk.LightViewModel
@@ -116,8 +117,10 @@ class HomeScreen(sealedActivity: SealedLightActivity) : LightScreen<Unit, HomeVi
     }
 
     private fun openSearch() {
-        navigateTo(screenFactory = { TextEditorScreen(it, title = "Search (English or Arabic)", submitLabel = "SEARCH") }) { query ->
-            navigateTo(screenFactory = { SearchScreen(it, lightContext, query) }) { openReader(it) }
+        editText(title = "Search (English or Arabic)", text = "", singleLine = true, submitLabel = "SEARCH") { result ->
+            if (result is LightTextEditResult.Submitted) {
+                navigateTo(screenFactory = { SearchScreen(it, lightContext, result.text) }) { openReader(it) }
+            }
         }
     }
 }

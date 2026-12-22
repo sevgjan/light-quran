@@ -27,6 +27,7 @@ import kotlinx.coroutines.launch
 class SettingsViewModel(private val store: QuranStore) : LightViewModel<Unit>() {
     val prefs = store.prefs.stateIn(viewModelScope, SharingStarted.Eagerly, ReadingPrefs())
 
+    fun setTranslation(value: Translation) = viewModelScope.launch { store.setTranslation(value) }
     fun setDisplay(value: Display) = viewModelScope.launch { store.setDisplay(value) }
     fun setArabicSize(value: ArabicSize) = viewModelScope.launch { store.setArabicSize(value) }
     fun setReciter(value: Reciter) = viewModelScope.launch { store.setReciter(value) }
@@ -57,6 +58,9 @@ class SettingsScreen(sealedActivity: SealedLightActivity, private val store: Qur
             )
             LightScrollView(modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 1f.gridUnitsAsDp())) {
                 Setting("Show", prefs.display.label) { viewModel.setDisplay(next(Display.entries, prefs.display)) }
+                Setting("Translation", prefs.translation.label) {
+                    viewModel.setTranslation(next(Translation.entries, prefs.translation))
+                }
                 Setting("Arabic size", prefs.arabicSize.label) {
                     viewModel.setArabicSize(next(ArabicSize.entries, prefs.arabicSize))
                 }
@@ -67,7 +71,7 @@ class SettingsScreen(sealedActivity: SealedLightActivity, private val store: Qur
                     viewModel::toggleAutoAdvance,
                 )
                 LightText(
-                    text = "Privacy: no account, no tracking, no analytics. The text and translation are on the phone; " +
+                    text = "Privacy: no account, no tracking, no analytics. The text and translations are on the phone; " +
                         "it only goes online to stream recitation from cdn.islamic.network while you listen. " +
                         "Bookmarks and reading position stay on the phone.",
                     variant = LightTextVariant.Fine,
@@ -77,6 +81,8 @@ class SettingsScreen(sealedActivity: SealedLightActivity, private val store: Qur
                 LightText(
                     text = "Quran text: Tanzil Project, Uthmani v1.1, CC BY 3.0, unmodified. Updates: tanzil.net. " +
                         "English: Marmaduke Pickthall, The Meaning of the Glorious Koran (1930), public domain, in Tanzil's digital edition. " +
+                        "Clear Quran (Allah Edition): Translation by Talal Itani, ClearQuran.com. " +
+                        "Unmodified, CC BY-ND 4.0 (https://creativecommons.org/licenses/by-nd/4.0/). " +
                         "Recitation: the reciters named above, licensed to Islamic Network (alquran.cloud) for free " +
                         "non-commercial use, streamed and cached on the phone. Font: Amiri Quran, SIL Open Font License 1.1. " +
                         "Surah names: alquran.cloud. Code: MIT License.",

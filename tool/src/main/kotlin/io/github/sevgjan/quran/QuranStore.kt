@@ -9,14 +9,18 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import com.thelightphone.sdk.SealedLightContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 enum class Display(val label: String) { BOTH("Arabic and English"), ARABIC("Arabic only"), ENGLISH("English only") }
+
+enum class Translation(val label: String, val asset: String) {
+    PICKTHALL("Marmaduke Pickthall", "en-pickthall.txt"),
+    ITANI("Talal Itani (ClearQuran)", "clearquran-allah-edition.txt"),
+}
 
 enum class ArabicSize(val label: String, val sp: Int) { SMALL("Small", 22), MEDIUM("Medium", 27), LARGE("Large", 33) }
 
@@ -33,6 +37,7 @@ enum class Reciter(val label: String, val edition: String, val bitrate: Int) {
 }
 
 data class ReadingPrefs(
+    val translation: Translation = Translation.PICKTHALL,
     val display: Display = Display.BOTH,
     val arabicSize: ArabicSize = ArabicSize.MEDIUM,
     val reciter: Reciter = Reciter.ALAFASY,
@@ -42,6 +47,7 @@ data class ReadingPrefs(
 class QuranStore(private val dataStore: DataStore<Preferences>) {
     val prefs: Flow<ReadingPrefs> = dataStore.data.map { p ->
         ReadingPrefs(
+            translation = p[TRANSLATION].toEnum(Translation.PICKTHALL),
             display = p[DISPLAY].toEnum(Display.BOTH),
             arabicSize = p[ARABIC_SIZE].toEnum(ArabicSize.MEDIUM),
             reciter = p[RECITER].toEnum(Reciter.ALAFASY),
@@ -53,6 +59,10 @@ class QuranStore(private val dataStore: DataStore<Preferences>) {
         p[BOOKMARKS].orEmpty().mapNotNull(AyahRef::parse).sortedWith(compareBy({ it.surah }, { it.ayah }))
     }
 
+    fun english(context: SealedLightContext): Flow<QuranText> =
+        prefs.map { it.translation }.distinctUntilChanged().map { QuranRepository.english(context, it) }
+
+    suspend fun setTranslation(value: Translation) = dataStore.edit { it[TRANSLATION] = value.name }
     suspend fun setDisplay(value: Display) = dataStore.edit { it[DISPLAY] = value.name }
     suspend fun setArabicSize(value: ArabicSize) = dataStore.edit { it[ARABIC_SIZE] = value.name }
     suspend fun setReciter(value: Reciter) = dataStore.edit { it[RECITER] = value.name }
@@ -65,6 +75,7 @@ class QuranStore(private val dataStore: DataStore<Preferences>) {
     }
 
     private companion object {
+        val TRANSLATION = stringPreferencesKey("translation")
         val DISPLAY = stringPreferencesKey("display")
         val ARABIC_SIZE = stringPreferencesKey("arabic_size")
         val RECITER = stringPreferencesKey("reciter")
@@ -77,13 +88,20 @@ class QuranStore(private val dataStore: DataStore<Preferences>) {
 private inline fun <reified T : Enum<T>> String?.toEnum(default: T): T =
     this?.let { name -> enumValues<T>().firstOrNull { it.name == name } } ?: default
 
-/** Arabic text, English translation and surah list, all bundled. Loaded once per process. */
+/** Arabic text, English translations and surah list, all bundled. Loaded once per process. */
 object QuranRepository {
     private val mutex = Mutex()
     private var surahList: List<Surah>? = null
     private var arabicText: QuranText? = null
-    private val _english = MutableStateFlow<QuranText?>(null)
-    val english: StateFlow<QuranText?> = _english
+    private val translations = mutableMapOf<Translation, QuranText>()
+
+    suspend fun english(context: SealedLightContext, translation: Translation): QuranText = mutex.withLock {
+        translations.getOrPut(translation) {
+            withContext(Dispatchers.IO) {
+                QuranText.parse(context.readAsset(translation.asset).decodeToString())
+            }
+        }
+    }
 
     suspend fun surahs(context: SealedLightContext): List<Surah> = load(context).first
     suspend fun arabic(context: SealedLightContext): QuranText = load(context).second
@@ -95,12 +113,6 @@ object QuranRepository {
         val arabic = arabicText ?: withContext(Dispatchers.Default) {
             QuranText.parse(context.readAsset("quran-uthmani.txt").decodeToString())
         }.also { arabicText = it }
-        if (_english.value == null) {
-            _english.value = withContext(Dispatchers.Default) {
-                // Pickthall (1930), public domain; Tanzil's digital text.
-                QuranText.parse(context.readAsset("en-pickthall.txt").decodeToString())
-            }
-        }
         surahs to arabic
     }
 }

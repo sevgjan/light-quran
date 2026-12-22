@@ -135,7 +135,7 @@ class BookmarksScreen(
         val scope = rememberCoroutineScope()
         val surahs = rememberSurahs(context)
         val bookmarks by store.bookmarks.collectAsState(initial = emptyList())
-        val english by QuranRepository.english.collectAsState()
+        val english by remember { store.english(context) }.collectAsState(initial = null)
         val rows = surahs?.let { list ->
             bookmarks.map { ref -> RefRow(ref, "${list[ref.surah - 1].name} $ref", english?.ayah(ref)) }
         }
@@ -150,17 +150,19 @@ class BookmarksScreen(
 class SearchScreen(
     sealedActivity: SealedLightActivity,
     private val context: SealedLightContext,
+    private val store: QuranStore,
     private val query: String,
 ) : SimpleLightScreen<AyahRef>(sealedActivity) {
     @Composable
     override fun Content() {
-        val english by QuranRepository.english.collectAsState()
+        val english by remember { store.english(context) }.collectAsState(initial = null)
         var rows by remember { mutableStateOf<List<RefRow>?>(null) }
         LaunchedEffect(query, english) {
+            val translation = english ?: return@LaunchedEffect
             val surahs = QuranRepository.surahs(context)
             val arabic = QuranRepository.arabic(context)
             rows = withContext(Dispatchers.Default) {
-                QuranSearch.search(query, arabic, english).map { hit ->
+                QuranSearch.search(query, arabic, translation).map { hit ->
                     RefRow(hit.ref, "${surahs[hit.ref.surah - 1].name} ${hit.ref}", hit.text, arabic = Quran.isArabic(query))
                 }
             }

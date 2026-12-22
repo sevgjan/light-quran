@@ -18,6 +18,22 @@ class QuranDataTest {
     }
 
     @Test
+    fun bundledTranslationsMatchEveryVerse() {
+        val expected = surahs.flatMap { s -> (1..s.ayahs).map { AyahRef(s.number, it) } }
+        for (edition in Translation.entries) {
+            val raw = File("src/main/assets/${edition.asset}").readText()
+            val translation = QuranText.parse(raw)
+            val lines = raw.lineSequence().filterNot { it.isBlank() || it.startsWith("#") }.toList()
+            assertEquals(expected.size, lines.size)
+            expected.forEachIndexed { index, ref ->
+                val verse = translation.ayah(ref)
+                assertTrue(verse.isNotBlank())
+                assertEquals("${ref.surah}|${ref.ayah}|$verse", lines[index])
+            }
+        }
+    }
+
+    @Test
     fun bismillahIsAHeaderNotPartOfAyahOne() {
         val bismillah = text.ayah(AyahRef(1, 1))
         // Every surah with a header loses exactly the four Bismillah words from ayah 1.

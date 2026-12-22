@@ -65,14 +65,14 @@ class ReaderViewModel(
     val repeat = Recitation.repeat
 
     val state: StateFlow<ReaderState?> = combine(
-        surahs, arabic, QuranRepository.english, store.prefs, store.bookmarks,
+        surahs, arabic, store.english(context), store.prefs, store.bookmarks,
     ) { list, text, english, prefs, bookmarks ->
         val surah = list.getOrNull(surahNumber - 1) ?: return@combine null
         val ayahs = text?.ayahs?.get(surahNumber - 1) ?: return@combine null
         ReaderState(
             surah = surah,
             arabic = ayahs.mapIndexed { i, t -> Quran.displayText(AyahRef(surahNumber, i + 1), t) },
-            english = english?.ayahs?.get(surahNumber - 1),
+            english = english.ayahs[surahNumber - 1],
             prefs = prefs,
             bookmarks = bookmarks.filter { it.surah == surahNumber }.map { it.ayah }.toSet(),
             bismillah = text.ayah(AyahRef(1, 1)),

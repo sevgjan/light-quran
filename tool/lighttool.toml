@@ -1,8 +1,8 @@
 [tool]
 id = "io.github.sevgjan.quran"
 label = "Qur'an"
-versionCode = 4
-versionName = "0.2.2"
+versionCode = 5
+versionName = "0.3.0"
 permissions = ["android.permission.INTERNET"]
 capabilities = ["detached-audio"]
 serverPackage = "com.lightos"

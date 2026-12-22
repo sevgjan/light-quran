@@ -119,7 +119,7 @@ class HomeScreen(sealedActivity: SealedLightActivity) : LightScreen<Unit, HomeVi
     private fun openSearch() {
         editText(title = "Search (English or Arabic)", text = "", singleLine = true, submitLabel = "SEARCH") { result ->
             if (result is LightTextEditResult.Submitted) {
-                navigateTo(screenFactory = { SearchScreen(it, lightContext, result.text) }) { openReader(it) }
+                navigateTo(screenFactory = { SearchScreen(it, lightContext, store, result.text) }) { openReader(it) }
             }
         }
     }

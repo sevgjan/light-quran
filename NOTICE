@@ -57,3 +57,11 @@ following components keep their own terms.
    tool/build.gradle.kts follows the template in
    https://github.com/lightphone/light-sdk
    Copyright (c) 2026 The Light Phone, MIT License.
+
+7. Clear Quran (Allah Edition)
+   File: tool/src/main/assets/clearquran-allah-edition.txt
+   Translation by Talal Itani, ClearQuran.com
+   Distributed unchanged, including the original license notice (October 9, 2026).
+   Source: https://blog.clearquran.com/download/
+   Creative Commons Attribution-NoDerivatives 4.0 International (CC BY-ND 4.0)
+   https://creativecommons.org/licenses/by-nd/4.0/

@@ -33,3 +33,7 @@ The code is MIT licensed (see `LICENSE`). Bundled content keeps its own terms, d
 ## Build
 
 To build it yourself, copy `tool/` into a checkout of [light-sdk](https://github.com/lightphone/light-sdk) and run `./gradlew :tool:assembleRelease`.
+
+---
+
+More tools for the Light Phone III: [lp3.sevgjan.dev](https://lp3.sevgjan.dev)

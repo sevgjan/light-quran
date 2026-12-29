@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,11 +52,22 @@ data class ReaderState(
     val bismillah: String,
 )
 
+/** Only follow a boundary crossing if the reader was already showing the recitation. */
+internal data class ReaderPosition(val surah: Int, val playing: AyahRef? = null) {
+    fun update(ref: AyahRef?, autoAdvance: Boolean, repeat: AyahRef?): ReaderPosition {
+        if (ref == null) return ReaderPosition(surah)
+        if (ref.surah == surah) return ReaderPosition(surah, ref)
+        if (playing == null || repeat != null) return this
+        val follow = (autoAdvance && ref.surah == surah + 1) || ref.surah == surah - 1
+        return if (follow) ReaderPosition(ref.surah, ref) else ReaderPosition(surah)
+    }
+}
+
 class ReaderViewModel(
     private val context: SealedLightContext,
     private val store: QuranStore,
     private val player: LightAudioPlayer,
-    private val surahNumber: Int,
+    initialSurah: Int,
 ) : LightViewModel<Unit>() {
     private val surahs = MutableStateFlow<List<Surah>>(emptyList())
     private val arabic = MutableStateFlow<QuranText?>(null)
@@ -64,10 +76,14 @@ class ReaderViewModel(
     val playbackError = player.error
     val repeat = Recitation.repeat
 
+    internal val position = MutableStateFlow(ReaderPosition(initialSurah))
+    private val currentSurah = combine(surahs, position) { list, pos -> list.getOrNull(pos.surah - 1) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
     val state: StateFlow<ReaderState?> = combine(
-        surahs, arabic, store.english(context), store.prefs, store.bookmarks,
-    ) { list, text, english, prefs, bookmarks ->
-        val surah = list.getOrNull(surahNumber - 1) ?: return@combine null
+        currentSurah, arabic, store.english(context), store.prefs, store.bookmarks,
+    ) { surah, text, english, prefs, bookmarks ->
+        val surahNumber = surah?.number ?: return@combine null
         val ayahs = text?.ayahs?.get(surahNumber - 1) ?: return@combine null
         ReaderState(
             surah = surah,
@@ -79,12 +95,16 @@ class ReaderViewModel(
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    /** Ayah currently recited, when the player holds this surah with the chosen reciter. */
-    val playingAyah: StateFlow<Int?> = combine(player.currentMediaItemIndex, player.queue, store.prefs, surahs) { _, _, prefs, list ->
-        if (list.isEmpty()) null else Recitation.currentAyah(player, surahNumber, list, prefs.reciter)
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
-
     init {
+        viewModelScope.launch {
+            combine(player.currentMediaItemIndex, player.queue, store.prefs, surahs) { index, queue, prefs, list ->
+                val ref = if (list.isEmpty()) null else Recitation.currentRef(queue.getOrNull(index), list, prefs.reciter)
+                position.value.update(ref, prefs.autoAdvance, repeat.value)
+            }.collect { next ->
+                if (next.surah != position.value.surah) selected.value = null
+                position.value = next
+            }
+        }
         viewModelScope.launch {
             surahs.value = QuranRepository.surahs(context)
             arabic.value = QuranRepository.arabic(context)
@@ -98,10 +118,10 @@ class ReaderViewModel(
         selected.value = if (selected.value == ayah) null else ayah
     }
 
-    fun playFrom(ayah: Int) {
+    fun playFrom(ref: AyahRef) {
         selected.value = null
         viewModelScope.launch {
-            Recitation.playFrom(player, surahs.value, AyahRef(surahNumber, ayah), store.prefs.first().reciter)
+            Recitation.playFrom(player, surahs.value, ref, store.prefs.first().reciter)
         }
     }
 
@@ -112,24 +132,26 @@ class ReaderViewModel(
     /** Stops and empties the queue, so the bar goes back to LISTEN. */
     fun stop() = Recitation.stop(player)
 
-    fun toggleRepeat(ayah: Int) {
+    fun toggleRepeat(ref: AyahRef) {
         selected.value = null
-        val ref = AyahRef(surahNumber, ayah)
         if (Recitation.repeat.value == ref) {
             Recitation.repeat.value = null
         } else {
             Recitation.repeat.value = ref
-            if (playingAyah.value != ayah) playFrom(ayah)
+            if (position.value.playing != ref) playFrom(ref)
         }
     }
 
-    fun toggleBookmark(ayah: Int) {
+    fun toggleBookmark(ref: AyahRef) {
         selected.value = null
-        viewModelScope.launch { store.toggleBookmark(AyahRef(surahNumber, ayah)) }
+        viewModelScope.launch { store.toggleBookmark(ref) }
     }
 
-    fun saveLastRead(ayah: Int) {
-        viewModelScope.launch { store.setLastRead(AyahRef(surahNumber, ayah)) }
+    fun saveLastRead(ref: AyahRef) {
+        // Recitation owns the saved position during playback, including while browsing elsewhere.
+        if (!isPlaying.value && ref.surah == position.value.surah) {
+            viewModelScope.launch { store.setLastRead(ref) }
+        }
     }
 }
 
@@ -150,19 +172,24 @@ class ReaderScreen(
     override fun Content() {
         val state by viewModel.state.collectAsState()
         val selected by viewModel.selected.collectAsState()
-        val playingAyah by viewModel.playingAyah.collectAsState()
+        val position by viewModel.position.collectAsState()
+        val number = state?.surah?.number ?: start.surah
+        val playingAyah = position.playing?.takeIf { it.surah == number }?.ayah
         val isPlaying by viewModel.isPlaying.collectAsState()
         val playbackError by viewModel.playbackError.collectAsState()
         val repeat by viewModel.repeat.collectAsState()
         // Item 0 is the surah header, item n is ayah n.
-        val listState = rememberLazyListState(initialFirstVisibleItemIndex = if (start.ayah <= 1) 0 else start.ayah)
+        val listState = key(number) {
+            val initial = playingAyah ?: start.ayah.takeIf { number == start.surah } ?: 1
+            rememberLazyListState(initialFirstVisibleItemIndex = if (initial <= 1) 0 else initial)
+        }
 
         LaunchedEffect(listState) {
             snapshotFlow { listState.firstVisibleItemIndex }
                 .debounce(700)
-                .collect { viewModel.saveLastRead(it.coerceAtLeast(1)) }
+                .collect { viewModel.saveLastRead(AyahRef(number, it.coerceAtLeast(1))) }
         }
-        LaunchedEffect(playingAyah) {
+        LaunchedEffect(listState, playingAyah) {
             val ayah = playingAyah ?: return@LaunchedEffect
             val visible = listState.layoutInfo.visibleItemsInfo.map { it.index }
             if (ayah !in visible.dropLast(1)) listState.animateScrollToItem(ayah)
@@ -189,7 +216,7 @@ class ReaderScreen(
                             ayah = ayah,
                             isPlaying = ayah == playingAyah,
                             isSelected = ayah == selected,
-                            isRepeating = repeat == AyahRef(start.surah, ayah) && playingAyah != null,
+                            isRepeating = repeat == AyahRef(number, ayah) && playingAyah != null,
                             onClick = { viewModel.select(ayah) },
                         )
                     }
@@ -288,17 +315,18 @@ class ReaderScreen(
         repeat: AyahRef?,
         firstVisible: Int,
     ) {
+        fun ref(ayah: Int) = AyahRef(state.surah.number, ayah)
         val items = when {
             selected != null -> listOf(
-                LightBarButton.Text(text = "PLAY", onClick = { viewModel.playFrom(selected) }),
+                LightBarButton.Text(text = "PLAY", onClick = { viewModel.playFrom(ref(selected)) }),
                 // Three text labels don't fit ("UNMARK" was cut off), so marking is the ribbon icon.
                 LightBarButton.Icon(
                     painter = bookmarkPainter(filled = selected in state.bookmarks),
                     contentDescription = if (selected in state.bookmarks) "Remove bookmark" else "Bookmark",
-                    onClick = { viewModel.toggleBookmark(selected) },
+                    onClick = { viewModel.toggleBookmark(ref(selected)) },
                 ),
                 // Toggles; the ayah's own line says "repeating" while it's on.
-                LightBarButton.Text(text = "REPEAT", onClick = { viewModel.toggleRepeat(selected) }),
+                LightBarButton.Text(text = "REPEAT", onClick = { viewModel.toggleRepeat(ref(selected)) }),
             )
             playingAyah != null -> listOf(
                 LightBarButton.LightIcon(icon = LightIcons.REWIND, onClick = viewModel::previous),
@@ -307,7 +335,7 @@ class ReaderScreen(
                 LightBarButton.LightIcon(icon = LightIcons.STOP, onClick = viewModel::stop),
             )
             else -> listOf(
-                LightBarButton.Text(text = "LISTEN", onClick = { viewModel.playFrom(firstVisible.coerceAtLeast(1)) }),
+                LightBarButton.Text(text = "LISTEN", onClick = { viewModel.playFrom(ref(firstVisible.coerceAtLeast(1))) }),
             )
         }
         LightBottomBar(items)

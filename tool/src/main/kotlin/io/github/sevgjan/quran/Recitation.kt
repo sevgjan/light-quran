@@ -69,15 +69,18 @@ object Recitation {
     private fun onItemChanged(player: LightAudioPlayer, index: Int) {
         if (index == NO_MEDIA_ITEM) return
         val queue = player.queue.value
-        queue.getOrNull(index)?.let(::parse)?.let { (_, ref) ->
-            store?.let { scope.launch { it.setLastRead(ref) } }
-        }
         // Repeat: when playback moves past the repeated ayah, jump back to it.
         repeat.value?.let { target ->
             val targetIndex = queue.indexOfFirst { parse(it)?.second == target }
-            if (targetIndex >= 0 && index > targetIndex) player.seekToDefaultPosition(targetIndex)
-            return
+            if (targetIndex >= 0 && index > targetIndex) {
+                player.seekToDefaultPosition(targetIndex)
+                return
+            }
         }
+        queue.getOrNull(index)?.let(::parse)?.let { (_, ref) ->
+            store?.let { scope.launch { it.setLastRead(ref) } }
+        }
+        if (repeat.value != null) return
         // Next surah: once the last ayah starts, queue the following surah so playback runs on.
         if (autoAdvance.value && index == queue.lastIndex) {
             val (reciter, last) = parse(queue.last()) ?: return
@@ -107,12 +110,10 @@ object Recitation {
         }
     }
 
-    /** Ayah of [surah] being recited by [reciter] right now, if any. */
-    fun currentAyah(player: LightAudioPlayer, surah: Int, surahs: List<Surah>, reciter: Reciter): Int? {
+    fun currentRef(item: LightQueueItem?, surahs: List<Surah>, reciter: Reciter): AyahRef? {
         this.surahs = surahs
-        val item = player.queue.value.getOrNull(player.currentMediaItemIndex.value) ?: return null
-        val (itemReciter, ref) = parse(item) ?: return null
-        return if (itemReciter == reciter && ref.surah == surah) ref.ayah else null
+        val (itemReciter, ref) = item?.let(::parse) ?: return null
+        return ref.takeIf { itemReciter == reciter }
     }
 
     fun playFrom(player: LightAudioPlayer, surahs: List<Surah>, ref: AyahRef, reciter: Reciter) {
